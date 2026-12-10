@@ -1,0 +1,7 @@
+tailscale_host = "j-server.tail4aad0f.ts.net"
+splitbot_image = "splitbot:1"
+
+# Optional Jellyfin
+enable_jellyfin     = false
+jellyfin_media_path = "/srv/media"
+timezone            = "America/Chicago"

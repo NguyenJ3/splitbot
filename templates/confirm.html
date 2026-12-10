@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block body %}
+<header><h1>Check the total</h1><a class="muted" href="/">Cancel</a></header>
+<div class="card">
+  <img class="receipt" src="data:image/jpeg;base64,{{ photo }}" alt="Receipt">
+  {% if warning %}<p class="warn">{{ warning }}</p>{% endif %}
+  <form method="post" action="/send">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="total">Total ($)</label>
+    <input type="number" name="total" id="total" step="0.01" min="0.01" inputmode="decimal"
+           value="{{ total }}" required oninput="half()">
+    <div class="half" id="half"></div>
+    <label for="note">What was it?</label>
+    <input type="text" name="note" id="note" maxlength="100" value="{{ merchant }}">
+    <button>Send to {{ partner.name }}</button>
+  </form>
+</div>
+<script>
+  function half() {
+    const t = parseFloat(document.getElementById('total').value);
+    document.getElementById('half').textContent =
+      t > 0 ? `{{ partner.name }} will be asked to Zelle you $${(Math.ceil(t * 100 / 2) / 100).toFixed(2)}` : '';
+  }
+  half();
+</script>
+{% endblock %}

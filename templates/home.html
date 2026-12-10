@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block body %}
+<header>
+  <h1>💸 Hi {{ user.name }}</h1>
+  <form method="post" action="/logout"><button class="link">Sign out</button></form>
+</header>
+
+{% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
+
+<div class="card">
+  <div class="muted">Balance</div>
+  <div class="balance">{{ balance }}</div>
+  {% if owes_partner %}
+  <form method="post" action="/settle">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="amount" value="{{ owed_amount }}">
+    <button class="ghost">I Zelled {{ partner.name }} ${{ owed_amount }}</button>
+  </form>
+  {% endif %}
+</div>
+
+<div class="card">
+  <strong>I paid for something</strong>
+  <form method="post" action="/scan" enctype="multipart/form-data" id="scan">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="file" name="photo" accept="image/*" capture="environment" id="photo" hidden
+           onchange="document.getElementById('scanbtn').textContent='Reading receipt…'; this.form.submit()">
+    <button type="button" id="scanbtn" onclick="document.getElementById('photo').click()">📷 Take receipt photo</button>
+  </form>
+  <p class="muted" style="text-align:center;margin:12px 0 0">or type the total</p>
+  <form method="post" action="/send">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label for="total">Total ($)</label>
+    <input type="number" name="total" id="total" step="0.01" min="0.01" inputmode="decimal" required>
+    <label for="note">What was it? (optional)</label>
+    <input type="text" name="note" id="note" maxlength="100" placeholder="Groceries">
+    <button>Split &amp; send to {{ partner.name }}</button>
+  </form>
+</div>
+
+<div class="card">
+  <strong>History</strong>
+  {% if history %}
+  <ul>
+    {% for h in history %}
+    <li><span>{{ h.when }} · {{ h.who }} {{ "paid" if h.kind == "expense" else "Zelled" }}{% if h.note and h.kind == "expense" %} · {{ h.note }}{% endif %}</span><span>{{ h.total }}</span></li>
+    {% endfor %}
+  </ul>
+  <form method="post" action="/undo" onsubmit="return confirm('Remove your most recent entry?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="ghost">Undo my last entry</button>
+  </form>
+  {% else %}<p class="muted">Nothing yet.</p>{% endif %}
+</div>
+{% endblock %}

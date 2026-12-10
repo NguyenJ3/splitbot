@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block body %}
+<header><h1>💸 SplitBot</h1></header>
+<div class="card">
+  <p>Snap a receipt, split it in half, and ping the other person to Zelle you.</p>
+  {% if error %}<p class="err">{{ error }}</p>{% endif %}
+  <a class="btn" href="/auth/start">Sign in with Google</a>
+</div>
+{% endblock %}
