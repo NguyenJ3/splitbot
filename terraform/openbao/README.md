@@ -11,8 +11,8 @@ k3s namespace "openbao"
      └── 127.0.0.1:8200 on the server only (not reachable from the network)
 ```
 
-This guide gets OpenBao running and your secrets into it. Making SplitBot's
-Terraform read them from OpenBao is the next step, which isn't done yet.
+This guide gets OpenBao running and your secrets into it. SplitBot's Terraform
+(in the `terraform` folder) then reads them from `secret/splitbot` on each run.
 
 ## Before you start: how unsealing works
 
@@ -128,13 +128,17 @@ cd ~/splitbot && ./scripts/env-to-openbao.sh
 It stores every setting from `.env` at `secret/splitbot` and lists the key
 names it saved. It never shows the values.
 
-To change a setting later: edit `.env`, run the script again, and OpenBao keeps
-the old version as history.
+To change a setting later: edit `.env` and run the script again. OpenBao keeps
+the old version as history. The script prints the new version number: set
+`secrets_revision` to it in `terraform/terraform.tfvars` and run `terraform apply`
+in the `terraform` folder.
 
 ## Step 9: Make a read-only token for Terraform
 
 Terraform shouldn't use the root token. Create a policy that can only read
-`secret/splitbot`:
+`secret/splitbot` (and swap its token for a short-lived one, which Terraform's
+OpenBao provider does on every run). If you uploaded this policy before, run
+this again: the policy was updated.
 
 ```bash
 cd ~/splitbot/terraform/openbao && kubectl -n openbao exec -i deploy/openbao -- bao policy write terraform-splitbot - < policies/terraform-splitbot.hcl

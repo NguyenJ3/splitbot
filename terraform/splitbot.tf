@@ -3,7 +3,10 @@ resource "kubernetes_secret_v1" "splitbot_env" {
     name      = "splitbot-env"
     namespace = local.ns
   }
-  data = local.splitbot_env
+  # Write-only: sent to Kubernetes but never stored in Terraform's state.
+  # Terraform only resends it when the revision changes.
+  data_wo          = local.splitbot_env
+  data_wo_revision = var.secrets_revision
 }
 
 resource "kubernetes_deployment_v1" "splitbot" {
@@ -22,8 +25,8 @@ resource "kubernetes_deployment_v1" "splitbot" {
     template {
       metadata {
         labels = { app = "splitbot" }
-        # restart the app when .env changes
-        annotations = { "checksum/env" = sha256(jsonencode(local.splitbot_env)) }
+        # restart the app when its secrets change
+        annotations = { "splitbot/secrets-revision" = tostring(var.secrets_revision) }
       }
       spec {
         security_context {

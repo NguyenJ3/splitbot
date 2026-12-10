@@ -62,13 +62,13 @@ Only the two Google accounts you list can sign in.
 | `.env.example` | Settings template, copied to `.env` |
 | `Dockerfile` | Builds the container image (Python and Tesseract) |
 | `terraform/` | Everything that runs on Kubernetes, managed by Terraform |
-| `terraform/splitbot.tf` | SplitBot: deployment, service, and a Secret made from `.env` |
+| `terraform/splitbot.tf` | SplitBot: deployment, service, and a Secret filled from OpenBao |
 | `terraform/ntfy.tf` | ntfy server and its config |
 | `terraform/jellyfin.tf` | Jellyfin. Optional and off by default, see the end |
 | `terraform/variables.tf` | Settings you can change in `terraform.tfvars` |
 | `terraform/backend.tf` | Where Terraform keeps its state: `/srv/homelab/terraform/terraform.tfstate` |
 | `terraform/versions.tf` | Terraform version, the Kubernetes provider, and which kubeconfig it uses |
-| `terraform/openbao/` | OpenBao secrets vault, with its own guide: [terraform/openbao/README.md](terraform/openbao/README.md) |
+| `terraform/openbao/` | OpenBao secrets vault (its own Terraform), with a guide: [terraform/openbao/README.md](terraform/openbao/README.md) |
 | `scripts/unseal.sh` | Unseals OpenBao after a reboot |
 | `scripts/env-to-openbao.sh` | Copies `.env` into OpenBao |
 
@@ -83,9 +83,12 @@ Only the two Google accounts you list can sign in.
 | `ANTHROPIC_API_KEY` | Optional. Turns on Claude receipt reading. |
 | `NTFY_TOKEN` | Only if you add authentication to your ntfy server |
 
-Terraform reads `.env` and turns it into a Kubernetes Secret. `NTFY_URL` and
-`DB_PATH` are skipped because Terraform sets them for the cluster. Don't put
-quotes around values.
+You write these in `.env` once, then `scripts/env-to-openbao.sh` copies them
+into OpenBao at `secret/splitbot`. From then on OpenBao is where they live:
+Terraform reads them from there on each run and writes them into a Kubernetes
+Secret, without ever saving them in its state file. `NTFY_URL` and `DB_PATH`
+are skipped because Terraform sets them for the cluster. Don't put quotes
+around values.
 
 ---
 
@@ -207,6 +210,12 @@ sudo chown 10001:10001 /srv/homelab/splitbot && sudo chown $USER /srv/homelab/te
 
 (SplitBot runs as user 10001 inside its container, so it needs to own its folder.)
 
+Now set up OpenBao and load `.env` into it by following
+[terraform/openbao/README.md](terraform/openbao/README.md), steps 1–11. When
+you're done, `~/.config/splitbot/bao-token` exists and
+`./scripts/env-to-openbao.sh` has printed a version number. Put that number in
+`terraform/terraform.tfvars` as `secrets_revision`.
+
 ### Step 6: Build the image and load it into k3s
 
 You don't need an image registry. Build the image, then import it straight into k3s:
@@ -226,6 +235,12 @@ sudo k3s crictl images | grep splitbot
 The tag (`:1`) must match `splitbot_image` in `terraform.tfvars`.
 
 ### Step 7: Deploy with Terraform
+
+OpenBao must be unsealed first, because Terraform reads the secrets from it:
+
+```bash
+cd ~/splitbot && ./scripts/unseal.sh
+```
 
 ```bash
 cd terraform
@@ -257,8 +272,10 @@ kubectl -n home get pods
 Both pods should show `1/1 Running`, and `/srv/homelab/splitbot/splitbot.db` should now exist.
 
 **About Terraform state:** Terraform records what it deployed in
-`/srv/homelab/terraform/terraform.tfstate`. That file includes your `.env`
-values, like the Google secret, so keep it private and never commit it.
+`/srv/homelab/terraform/terraform.tfstate`. The secret values aren't in it:
+Terraform reads them from OpenBao as "ephemeral" values and writes them to
+Kubernetes as "write-only" values, so neither is saved. Still keep the file
+private and never commit it.
 
 ### Step 8: Publish over HTTPS
 
@@ -347,9 +364,18 @@ cd terraform && terraform apply
 
 ### Change settings
 
-Edit `.env` or `terraform.tfvars`, then run `terraform apply` from the
-`terraform` folder. When `.env` changes, Terraform updates the Secret and
-restarts SplitBot automatically.
+**A SplitBot setting** (like a new Google secret or API key):
+
+1. Unseal OpenBao if needed: `./scripts/unseal.sh`.
+2. Edit `.env` and run `./scripts/env-to-openbao.sh`. It prints a new version number.
+3. In `terraform/terraform.tfvars`, set `secrets_revision` to that number.
+4. Run `terraform apply` from the `terraform` folder. Terraform rewrites the
+   Kubernetes Secret and restarts SplitBot.
+
+Bumping `secrets_revision` matters: Terraform never stores the secret values,
+so it can't tell on its own that they changed. The revision tells it to send them again.
+
+**Anything else** (image tag, Jellyfin, ports): edit `terraform.tfvars` and run `terraform apply`.
 
 Always change things through Terraform, not with `kubectl edit`. Otherwise
 the next `terraform apply` will undo your change.
@@ -366,6 +392,8 @@ Everything that matters is in two places:
 - `/srv/homelab`: the SplitBot database (the whole history and balance), ntfy's
   cache, Jellyfin's config if you use it, and Terraform's state.
 - The `splitbot` project folder, including your `.env`.
+- The OpenBao unseal keys and root token, in your password manager. Without them
+  the OpenBao data in the backup can't be opened.
 
 Copy both somewhere safe, for example:
 
@@ -387,7 +415,11 @@ back with its history.
 |---|---|
 | `kubectl` or Terraform tries `localhost:8080` | `~/.kube/config` is missing. Redo the `cp` command in step 3. |
 | `terraform apply` sits on the splitbot deployment, then times out | Run `kubectl -n home get pods`. Usually `ErrImageNeverPull`: the image tag in `terraform.tfvars` isn't imported into k3s. Redo step 6. |
-| `Error in function call ... file` about `.env` | Terraform can't find `.env`. It looks for `../.env`, relative to the `terraform` folder. |
+| `Vault is sealed` (or `OpenBao is sealed`) during plan or apply | Run `./scripts/unseal.sh`, then try again. |
+| `no such file` about `bao-token` | Terraform's OpenBao token is missing. Redo step 9 of [terraform/openbao/README.md](terraform/openbao/README.md). |
+| `permission denied` on `auth/token/create` | The OpenBao policy is the old version. Re-upload it (step 9a of the OpenBao guide). |
+| `permission denied` on `secret/data/splitbot` | The token's policy is missing, or the token expired (they last a year). Redo step 9 of the OpenBao guide. |
+| Changed a setting but SplitBot still uses the old one | `secrets_revision` wasn't bumped. See Change settings. |
 | Pod shows `CrashLoopBackOff` | Check the logs. Usually a bad `.env` line, such as `PERSON_1` without both `\|` separators. |
 | splitbot pod stuck in `ContainerCreating` | `/srv/homelab/splitbot` doesn't exist. Create it as shown in step 5. |
 | splitbot logs say `unable to open database file` | The folder isn't owned by user 10001. Run `sudo chown 10001:10001 /srv/homelab/splitbot`. |
@@ -421,7 +453,8 @@ kubectl -n home get pods
 1. Back up first (see Backups).
 2. Shut down cleanly: `sudo shutdown now`.
 3. At the new place, plug it in and turn it on. Tailscale and k3s start by
-   themselves, and the apps come back with their data.
+   themselves, and the apps come back with their data. Run `./scripts/unseal.sh`
+   so OpenBao is ready for the next `terraform apply`.
 4. Check that `tailscale status` shows the server online and `kubectl -n home get pods`
    shows both pods `Running`.
 5. Do the $2 test from step 10.
@@ -433,8 +466,9 @@ kubectl -n home get pods
    in as the old machine's name or rename the new one to `j-server` in the admin
    console, so the address stays the same.
 3. Restore `/srv/homelab` and the `splitbot` folder to the same paths.
-4. Rebuild and import the image (step 6), then run `terraform init` and
-   `terraform apply` from the `terraform` folder.
+4. Rebuild and import the image (step 6). Deploy OpenBao (`terraform init` and
+   `terraform apply` in `terraform/openbao`) and unseal it with your keys. Then
+   run `terraform init` and `terraform apply` from the `terraform` folder.
 5. Run the `tailscale serve` commands from step 8 again.
 
 ### If Terraform ever loses track of what's deployed
@@ -475,14 +509,14 @@ Then run `terraform plan`. It should show few or no changes.
 
 ---
 
-## Secrets in OpenBao (in progress)
+## Secrets in OpenBao
 
-To keep SplitBot's secrets in a vault instead of `.env`, set up OpenBao by
-following [terraform/openbao/README.md](terraform/openbao/README.md). Making
-SplitBot's Terraform read its settings from OpenBao is the next step. Until
-then, SplitBot keeps using `.env` as described above.
+SplitBot's settings live in OpenBao at `secret/splitbot`. Terraform reads them
+with a read-only token from `~/.config/splitbot/bao-token`. Setup is in
+[terraform/openbao/README.md](terraform/openbao/README.md).
 
-After every reboot, once OpenBao is set up:
+OpenBao locks itself after every reboot. SplitBot keeps running anyway, but
+Terraform can't read the secrets until you unseal it:
 
 ```bash
 cd ~/splitbot && ./scripts/unseal.sh

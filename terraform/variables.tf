@@ -15,10 +15,22 @@ variable "tailscale_host" {
   type        = string
 }
 
-variable "env_file" {
-  description = "SplitBot settings file, turned into a Kubernetes Secret"
+variable "openbao_addr" {
+  description = "OpenBao address on the server"
   type        = string
-  default     = "../.env"
+  default     = "http://127.0.0.1:8200"
+}
+
+variable "openbao_token_file" {
+  description = "File holding Terraform's read-only OpenBao token"
+  type        = string
+  default     = "~/.config/splitbot/bao-token"
+}
+
+variable "secrets_revision" {
+  description = "Bump this after changing secret/splitbot in OpenBao: Terraform then rewrites the Kubernetes Secret and restarts SplitBot"
+  type        = number
+  default     = 1
 }
 
 variable "data_root" {
