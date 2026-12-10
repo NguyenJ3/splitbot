@@ -2,7 +2,6 @@
 *.db
 venv/
 __pycache__/
-terraform/.terraform/
-terraform/*.tfstate*
+.terraform/
 *.tfstate*
-terraform/terraform.tfvars
+*.tfvars

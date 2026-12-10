@@ -68,6 +68,9 @@ Only the two Google accounts you list can sign in.
 | `terraform/variables.tf` | Settings you can change in `terraform.tfvars` |
 | `terraform/backend.tf` | Where Terraform keeps its state: `/srv/homelab/terraform/terraform.tfstate` |
 | `terraform/versions.tf` | Terraform version, the Kubernetes provider, and which kubeconfig it uses |
+| `terraform/openbao/` | OpenBao secrets vault, with its own guide: [terraform/openbao/README.md](terraform/openbao/README.md) |
+| `scripts/unseal.sh` | Unseals OpenBao after a reboot |
+| `scripts/env-to-openbao.sh` | Copies `.env` into OpenBao |
 
 ## Settings (`.env`)
 
@@ -469,6 +472,21 @@ terraform import kubernetes_service_v1.splitbot home/splitbot
 ```
 
 Then run `terraform plan`. It should show few or no changes.
+
+---
+
+## Secrets in OpenBao (in progress)
+
+To keep SplitBot's secrets in a vault instead of `.env`, set up OpenBao by
+following [terraform/openbao/README.md](terraform/openbao/README.md). Making
+SplitBot's Terraform read its settings from OpenBao is the next step. Until
+then, SplitBot keeps using `.env` as described above.
+
+After every reboot, once OpenBao is set up:
+
+```bash
+cd ~/splitbot && ./scripts/unseal.sh
+```
 
 ---
 
