@@ -1,10 +1,7 @@
 terraform {
   required_version = ">= 1.6"
 
-  # State lives next to the app data, so /srv/homelab is the one folder to back up or move.
-  backend "local" {
-    path = "/srv/homelab/terraform/terraform.tfstate"
-  }
+  # The state backend is in backend.tf.
 
   required_providers {
     kubernetes = {

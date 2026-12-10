@@ -66,6 +66,8 @@ Only the two Google accounts you list can sign in.
 | `terraform/ntfy.tf` | ntfy server and its config |
 | `terraform/jellyfin.tf` | Jellyfin. Optional and off by default, see the end |
 | `terraform/variables.tf` | Settings you can change in `terraform.tfvars` |
+| `terraform/backend.tf` | Where Terraform keeps its state: `/srv/homelab/terraform/terraform.tfstate` |
+| `terraform/versions.tf` | Terraform version, the Kubernetes provider, and which kubeconfig it uses |
 
 ## Settings (`.env`)
 
