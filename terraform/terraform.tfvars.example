@@ -3,8 +3,3 @@ splitbot_image = "splitbot:2"
 
 # Bump after changing secret/splitbot in OpenBao
 secrets_revision = 1
-
-# Optional Jellyfin
-enable_jellyfin     = false
-jellyfin_media_path = "/srv/media"
-timezone            = "America/Chicago"
