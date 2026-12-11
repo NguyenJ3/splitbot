@@ -64,7 +64,6 @@ Only the two Google accounts you list can sign in.
 | `terraform/` | Everything that runs on Kubernetes, managed by Terraform |
 | `terraform/splitbot.tf` | SplitBot: deployment, service, and a Secret filled from OpenBao |
 | `terraform/ntfy.tf` | ntfy server and its config |
-| `terraform/jellyfin.tf` | Jellyfin. Optional and off by default, see the end |
 | `terraform/variables.tf` | Settings you can change in `terraform.tfvars` |
 | `terraform/backend.tf` | Where Terraform keeps its state: `/srv/homelab/terraform/terraform.tfstate` |
 | `terraform/versions.tf` | Terraform version, the Kubernetes provider, and which kubeconfig it uses |
@@ -194,8 +193,7 @@ Then the Terraform settings:
 cp terraform/terraform.tfvars.example terraform/terraform.tfvars && nano terraform/terraform.tfvars
 ```
 
-`tailscale_host` is already set to `j-server.tail4aad0f.ts.net`. Leave
-`enable_jellyfin = false` for now.
+`tailscale_host` is already set to `j-server.tail4aad0f.ts.net`.
 
 Create the data folder. All app data and Terraform's state live here, outside
 k3s, so it's the one folder to back up or move:
@@ -375,7 +373,7 @@ cd terraform && terraform apply
 Bumping `secrets_revision` matters: Terraform never stores the secret values,
 so it can't tell on its own that they changed. The revision tells it to send them again.
 
-**Anything else** (image tag, Jellyfin, ports): edit `terraform.tfvars` and run `terraform apply`.
+**Anything else** (image tag, ports): edit `terraform.tfvars` and run `terraform apply`.
 
 Always change things through Terraform, not with `kubectl edit`. Otherwise
 the next `terraform apply` will undo your change.
@@ -390,7 +388,7 @@ kubectl -n home logs deploy/splitbot -f
 
 Everything that matters is in two places:
 - `/srv/homelab`: the SplitBot database (the whole history and balance), ntfy's
-  cache, Jellyfin's config if you use it, and Terraform's state.
+  cache, OpenBao's encrypted data, and Terraform's state.
 - The `splitbot` project folder, including your `.env`.
 - The OpenBao unseal keys and root token, in your password manager. Without them
   the OpenBao data in the backup can't be opened.
@@ -521,24 +519,3 @@ Terraform can't read the secrets until you unseal it:
 ```bash
 cd ~/splitbot && ./scripts/unseal.sh
 ```
-
----
-
-## Optional: Jellyfin on the same cluster
-
-Jellyfin is unrelated to SplitBot and off by default. To turn it on:
-
-1. In `terraform/terraform.tfvars`, set `enable_jellyfin = true`. Set
-   `jellyfin_media_path` to your movies and shows folder (it must exist), and
-   set `timezone`. Jellyfin's settings are kept in `/srv/homelab/jellyfin`.
-2. Run `terraform apply`, then publish it:
-
-```bash
-sudo tailscale serve --bg --https 10000 http://localhost:30096
-```
-
-3. Open `https://SERVER:10000`, or `http://<server LAN IP>:30096` at home, and
-   run the setup wizard. Add libraries from **`/media`**.
-
-For hardware transcoding on Intel/AMD, check that `ls /dev/dri` shows
-`renderD128`, then set `jellyfin_hw_transcode = true` and run `terraform apply`.
