@@ -148,7 +148,7 @@ SSE_HEARTBEAT_SECONDS = 15
 # ------------------------------------------------------------------ ntfy ---
 
 async def notify(to: Person, title: str, message: str, tags: str = "moneybag") -> None:
-    headers = {"Title": title, "Tags": tags, "Click": BASE_URL, "Priority": "high"}
+    headers = {"Title": title, "Tags": tags, "Click": BASE_URL}  # default priority: high maps to iOS Time Sensitive, which was silenced
     if NTFY_TOKEN:
         headers["Authorization"] = f"Bearer {NTFY_TOKEN}"
     async with httpx.AsyncClient(timeout=10) as client:
