@@ -5,6 +5,7 @@ the total), confirms the amount, and hits Send. The other person gets an
 ntfy push saying how much to Zelle. A running balance is kept in SQLite.
 """
 
+import asyncio
 import base64
 import io
 import os
@@ -19,7 +20,7 @@ import httpx
 from authlib.integrations.starlette_client import OAuth, OAuthError
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from PIL import Image, ImageOps
 from pydantic import BaseModel
@@ -111,6 +112,37 @@ def balance_sentence(viewer: Person) -> str:
     if bal > 0:
         return f"{other(viewer).name} owes you {fmt(bal)}."
     return f"You owe {other(viewer).name} {fmt(bal)}."
+
+
+# ---------------------------------------------------------- live updates ---
+
+class Changes:
+    """Counts changes to the ledger so open pages can refresh themselves.
+
+    One process, one replica (SQLite), so an in-memory counter is enough.
+    """
+
+    def __init__(self) -> None:
+        self.version = 0
+        self._cond = asyncio.Condition()
+
+    async def bump(self) -> None:
+        async with self._cond:
+            self.version += 1
+            self._cond.notify_all()
+
+    async def wait(self, seen: int, timeout: float) -> int:
+        """Wait until the version differs from `seen`, or the timeout passes."""
+        async with self._cond:
+            try:
+                await asyncio.wait_for(self._cond.wait_for(lambda: self.version != seen), timeout)
+            except TimeoutError:
+                pass
+            return self.version
+
+
+changes = Changes()
+SSE_HEARTBEAT_SECONDS = 15
 
 
 # ------------------------------------------------------------------ ntfy ---
@@ -283,9 +315,8 @@ async def logout(request: Request):
     return RedirectResponse("/login", 303)
 
 
-@app.get("/")
-async def home(request: Request):
-    user = require_user(request)
+def ledger_context(request: Request, user: Person) -> dict:
+    """What the balance and history cards need, as seen by `user`."""
     with closing(db()) as conn:
         rows = conn.execute("SELECT * FROM entries ORDER BY id DESC LIMIT 25").fetchall()
     history = [{
@@ -296,11 +327,52 @@ async def home(request: Request):
         "note": r["note"] or "",
     } for r in rows]
     bal = balance_for(user)
-    return render(
-        "home.html", user=user, partner=other(user), csrf=request.session["csrf"],
+    return dict(
+        user=user, partner=other(user), csrf=request.session["csrf"],
         balance=balance_sentence(user), owes_partner=bal < 0, owed_amount=f"{abs(bal) / 100:.2f}",
-        history=history, flash=request.query_params.get("flash"),
+        history=history,
     )
+
+
+@app.get("/")
+async def home(request: Request):
+    user = require_user(request)
+    return render("home.html", flash=request.query_params.get("flash"), **ledger_context(request, user))
+
+
+@app.get("/api/ledger")
+async def ledger_fragments(request: Request):
+    """Freshly rendered balance and history cards, for live updates."""
+    user = current_user(request)
+    if not user:
+        return JSONResponse({"error": "signed out"}, status_code=401)
+    ctx = ledger_context(request, user)
+    return JSONResponse({
+        "balance": templates.get_template("_balance.html").render(**ctx),
+        "history": templates.get_template("_history.html").render(**ctx),
+    })
+
+
+@app.get("/events")
+async def events(request: Request):
+    """Server-Sent Events: tells open pages when the ledger changed."""
+    if not current_user(request):
+        return JSONResponse({"error": "signed out"}, status_code=401)
+
+    async def stream():
+        seen = changes.version
+        yield f"data: {seen}\n\n"  # on (re)connect, the page refreshes once to catch up
+        while not await request.is_disconnected():
+            version = await changes.wait(seen, SSE_HEARTBEAT_SECONDS)
+            if version != seen:
+                seen = version
+                yield f"data: {seen}\n\n"
+            else:
+                yield ": keep-alive\n\n"  # stops proxies from closing an idle connection
+
+    return StreamingResponse(stream(), media_type="text/event-stream", headers={
+        "Cache-Control": "no-cache", "X-Accel-Buffering": "no",
+    })
 
 
 @app.post("/scan")
@@ -339,6 +411,7 @@ async def send(request: Request, csrf: str = Form(...), total: str = Form(...), 
             "INSERT INTO entries (created_at, kind, payer, total_cents, owed_cents, note) VALUES (?,?,?,?,?,?)",
             (datetime.now().isoformat(timespec="seconds"), "expense", user.email, total_cents, half, note),
         )
+    await changes.bump()
     partner = other(user)
     where = f" at {note}" if note else ""
     await notify(
@@ -360,6 +433,7 @@ async def settle(request: Request, csrf: str = Form(...), amount: str = Form(...
             "INSERT INTO entries (created_at, kind, payer, total_cents, owed_cents, note) VALUES (?,?,?,?,?,?)",
             (datetime.now().isoformat(timespec="seconds"), "settlement", user.email, cents, cents, "Zelle"),
         )
+    await changes.bump()
     partner = other(user)
     await notify(
         partner, f"{user.name} Zelled you {fmt(cents)}",
@@ -381,6 +455,7 @@ async def undo(request: Request, csrf: str = Form(...)):
         if not row:
             return RedirectResponse("/?flash=Nothing to undo.", 303)
         conn.execute("DELETE FROM entries WHERE id=?", (row["id"],))
+    await changes.bump()
     await notify(other(user), "Entry removed", f"{user.name} removed their {fmt(row['total_cents'])} entry.\n"
                  f"{balance_sentence(other(user))}", tags="leftwards_arrow_with_hook")
     return RedirectResponse(f"/?flash=Removed your {fmt(row['total_cents'])} entry.", 303)

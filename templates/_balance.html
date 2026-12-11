@@ -1,0 +1,9 @@
+<div class="muted">Balance</div>
+<div class="balance">{{ balance }}</div>
+{% if owes_partner %}
+<form method="post" action="/settle">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <input type="hidden" name="amount" value="{{ owed_amount }}">
+  <button class="ghost">I Zelled {{ partner.name }} ${{ owed_amount }}</button>
+</form>
+{% endif %}

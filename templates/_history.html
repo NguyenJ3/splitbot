@@ -1,0 +1,12 @@
+<strong>History</strong>
+{% if history %}
+<ul>
+  {% for h in history %}
+  <li><span>{{ h.when }} · {{ h.who }} {{ "paid" if h.kind == "expense" else "Zelled" }}{% if h.note and h.kind == "expense" %} · {{ h.note }}{% endif %}</span><span>{{ h.total }}</span></li>
+  {% endfor %}
+</ul>
+<form method="post" action="/undo" onsubmit="return confirm('Remove your most recent entry?')">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="ghost">Undo my last entry</button>
+</form>
+{% else %}<p class="muted">Nothing yet.</p>{% endif %}

@@ -7,16 +7,8 @@
 
 {% if flash %}<div class="flash">{{ flash }}</div>{% endif %}
 
-<div class="card">
-  <div class="muted">Balance</div>
-  <div class="balance">{{ balance }}</div>
-  {% if owes_partner %}
-  <form method="post" action="/settle">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <input type="hidden" name="amount" value="{{ owed_amount }}">
-    <button class="ghost">I Zelled {{ partner.name }} ${{ owed_amount }}</button>
-  </form>
-  {% endif %}
+<div class="card" id="balance">
+  {% include "_balance.html" %}
 </div>
 
 <div class="card">
@@ -38,18 +30,35 @@
   </form>
 </div>
 
-<div class="card">
-  <strong>History</strong>
-  {% if history %}
-  <ul>
-    {% for h in history %}
-    <li><span>{{ h.when }} · {{ h.who }} {{ "paid" if h.kind == "expense" else "Zelled" }}{% if h.note and h.kind == "expense" %} · {{ h.note }}{% endif %}</span><span>{{ h.total }}</span></li>
-    {% endfor %}
-  </ul>
-  <form method="post" action="/undo" onsubmit="return confirm('Remove your most recent entry?')">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="ghost">Undo my last entry</button>
-  </form>
-  {% else %}<p class="muted">Nothing yet.</p>{% endif %}
+<div class="card" id="history">
+  {% include "_history.html" %}
 </div>
+
+<script>
+  // Live updates: refresh the balance and history when the other person changes something.
+  // Only these two cards are replaced, so anything typed in the form is kept.
+  let refreshing = false, again = false;
+  async function refreshLedger() {
+    if (refreshing) { again = true; return; }  // a change arrived mid-refresh: run once more after
+    refreshing = true;
+    try {
+      const r = await fetch('/api/ledger', { cache: 'no-store' });
+      if (r.status === 401) { location.href = '/login'; return; }
+      if (!r.ok) return;
+      const data = await r.json();
+      document.getElementById('balance').innerHTML = data.balance;
+      document.getElementById('history').innerHTML = data.history;
+    } catch (e) { /* offline for a moment; the next event or visit retries */ }
+    finally {
+      refreshing = false;
+      if (again) { again = false; refreshLedger(); }
+    }
+  }
+  if ('EventSource' in window) {
+    new EventSource('/events').onmessage = refreshLedger;  // reconnects by itself
+  }
+  // Phones drop the connection in the background: catch up when the app comes back.
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLedger(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted) refreshLedger(); });
+</script>
 {% endblock %}
